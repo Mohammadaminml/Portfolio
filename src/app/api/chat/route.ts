@@ -7,21 +7,19 @@ interface ChatRequestBody {
   locale?: unknown;
 }
 
-interface GeminiStreamChunk {
-  candidates?: Array<{
-    content?: {
-      parts?: Array<{
-        text?: string;
-      }>;
+interface GroqStreamChunk {
+  choices?: Array<{
+    delta?: {
+      content?: string;
     };
   }>;
 }
 
-const GEMINI_MODEL = "gemini-2.5-flash";
+const DEFAULT_GROQ_MODEL = "llama-3.3-70b-versatile";
 const MAX_MESSAGE_LENGTH = 500;
 
 export async function POST(request: NextRequest): Promise<Response> {
-  const apiKey = process.env.GEMINI_API_KEY;
+  const apiKey = process.env.GROQ_API_KEY;
   if (!apiKey) {
     return NextResponse.json(
       { detail: "AI service is not configured." },
@@ -46,39 +44,35 @@ export async function POST(request: NextRequest): Promise<Response> {
     );
   }
 
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:streamGenerateContent?alt=sse`;
+  const model = process.env.GROQ_MODEL || DEFAULT_GROQ_MODEL;
 
-  const upstreamResponse = await fetch(endpoint, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "x-goog-api-key": apiKey,
-    },
-    body: JSON.stringify({
-      system_instruction: {
-        parts: [{ text: buildSystemInstruction(locale) }],
+  const upstreamResponse = await fetch(
+    "https://api.groq.com/openai/v1/chat/completions",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
       },
-      contents: [
-        {
-          role: "user",
-          parts: [{ text: message }],
-        },
-      ],
-      generationConfig: {
+      body: JSON.stringify({
+        model,
+        stream: true,
         temperature: 0.4,
-        maxOutputTokens: 512,
-      },
-    }),
-  });
+        max_tokens: 512,
+        messages: [
+          { role: "system", content: buildSystemInstruction(locale) },
+          { role: "user", content: message },
+        ],
+      }),
+    }
+  );
 
-  
   if (!upstreamResponse.ok || !upstreamResponse.body) {
     return NextResponse.json(
-      { detail: "Failed to reach Gemini API." },
+      { detail: "Failed to reach Groq API." },
       { status: 502 }
     );
   }
-
 
   const encoder = new TextEncoder();
   const decoder = new TextDecoder("utf-8");
@@ -106,8 +100,8 @@ export async function POST(request: NextRequest): Promise<Response> {
             if (!rawJson || rawJson === "[DONE]") continue;
 
             try {
-              const parsed = JSON.parse(rawJson) as GeminiStreamChunk;
-              const delta = parsed.candidates?.[0]?.content?.parts?.[0]?.text;
+              const parsed = JSON.parse(rawJson) as GroqStreamChunk;
+              const delta = parsed.choices?.[0]?.delta?.content;
               if (delta) {
                 controller.enqueue(
                   encoder.encode(`data: ${JSON.stringify({ delta })}\n\n`)
