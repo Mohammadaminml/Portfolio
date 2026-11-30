@@ -1,101 +1,25 @@
 "use client";
 
-import { FormEvent, useState } from "react";
 import { FiMessageSquare, FiSend, FiX } from "react-icons/fi";
 import { Locale } from "@/types/site";
+import { useAiAssistant } from "@/hooks/useAiAssistant";
 
-interface ChatMessage {
-  role: "user" | "assistant";
-  content: string;
+interface AiAssistantProps {
+  locale: Locale;
 }
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
-
-export function AiAssistant({ locale }: { locale: Locale }) {
-  const isFa = locale === "fa";
-  const [open, setOpen] = useState(false);
-  const [input, setInput] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [messages, setMessages] = useState<ChatMessage[]>([
-    {
-      role: "assistant",
-      content: isFa
-        ? "سلام! هر سوالی درباره رزومه، مهارت‌ها یا پروژه‌های محمدامین دارید بپرسید."
-        : "Hi! Ask me anything about Mohammadamin's resume, skills, or projects.",
-    },
-  ]);
-
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    const trimmed = input.trim();
-    if (!trimmed || loading) return;
-
-    setInput("");
-    setLoading(true);
-    setMessages((prev) => [
-      ...prev,
-      { role: "user", content: trimmed },
-      { role: "assistant", content: "" },
-    ]);
-
-    try {
-      const res = await fetch(`${API_BASE}/api/v1/ai/chat/`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: trimmed, locale }),
-      });
-
-      if (!res.ok || !res.body) {
-        const errData = await res.json().catch(() => ({}));
-        throw new Error(errData.detail || "Request failed");
-      }
-
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder("utf-8");
-      let buffer = "";
-
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-
-        const lines = buffer.split("\n\n");
-        buffer = lines.pop() || "";
-
-        for (const line of lines) {
-          if (!line.startsWith("data: ")) continue;
-          const parsed = JSON.parse(line.slice(6));
-          if (parsed.delta) {
-            setMessages((prev) => {
-              const updated = [...prev];
-              const last = updated[updated.length - 1];
-              if (last?.role === "assistant") {
-                updated[updated.length - 1] = {
-                  ...last,
-                  content: last.content + parsed.delta,
-                };
-              }
-              return updated;
-            });
-          }
-        }
-      }
-    } catch (err) {
-      const fallbackMsg =
-        err instanceof Error
-          ? err.message
-          : isFa
-            ? "خطا در ارتباط با دستیار هوشمند."
-            : "Failed to reach the AI assistant.";
-      setMessages((prev) => {
-        const updated = [...prev];
-        updated[updated.length - 1] = { role: "assistant", content: fallbackMsg };
-        return updated;
-      });
-    } finally {
-      setLoading(false);
-    }
-  };
+export function AiAssistant({ locale }: AiAssistantProps) {
+  const {
+    isFa,
+    open,
+    setOpen,
+    input,
+    setInput,
+    loading,
+    messages,
+    messagesEndRef,
+    handleSubmit,
+  } = useAiAssistant(locale);
 
   return (
     <div className="fixed bottom-5 end-5 z-50">
@@ -112,7 +36,7 @@ export function AiAssistant({ locale }: { locale: Locale }) {
             <button
               type="button"
               onClick={() => setOpen(false)}
-              aria-label="Close"
+              aria-label={isFa ? "بستن" : "Close"}
               className="rounded-lg p-1 text-[var(--text-muted)] hover:bg-[var(--surface-muted)]"
             >
               <FiX className="h-4 w-4" />
@@ -120,9 +44,9 @@ export function AiAssistant({ locale }: { locale: Locale }) {
           </div>
 
           <div className="flex-1 space-y-3 overflow-y-auto p-4 text-sm">
-            {messages.map((msg, idx) => (
+            {messages.map((msg) => (
               <div
-                key={idx}
+                key={msg.id}
                 className={`max-w-[85%] whitespace-pre-wrap rounded-xl px-3.5 py-2.5 leading-relaxed ${
                   msg.role === "user"
                     ? "ms-auto bg-[var(--accent)] text-white"
@@ -132,6 +56,7 @@ export function AiAssistant({ locale }: { locale: Locale }) {
                 {msg.content || (loading ? "..." : "")}
               </div>
             ))}
+            <div ref={messagesEndRef} />
           </div>
 
           <form
@@ -149,7 +74,7 @@ export function AiAssistant({ locale }: { locale: Locale }) {
             <button
               type="submit"
               disabled={loading || !input.trim()}
-              aria-label="Send"
+              aria-label={isFa ? "ارسال" : "Send"}
               className="grid h-9 w-9 place-items-center rounded-xl bg-[var(--accent)] text-white disabled:opacity-50"
             >
               <FiSend className="h-4 w-4" />
