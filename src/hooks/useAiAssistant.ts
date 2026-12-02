@@ -54,6 +54,11 @@ export function useAiAssistant(locale: Locale) {
     const controller = new AbortController();
     abortControllerRef.current = controller;
 
+    const history = messages
+      .filter((msg) => msg.id !== "welcome" && msg.content.trim().length > 0)
+      .slice(-8)
+      .map(({ role, content }) => ({ role, content }));
+
     const userMsgId = `user-${Date.now()}`;
     const assistantMsgId = `assistant-${Date.now()}`;
 
@@ -69,7 +74,7 @@ export function useAiAssistant(locale: Locale) {
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: trimmed, locale }),
+        body: JSON.stringify({ message: trimmed, locale, history }),
         signal: controller.signal,
       });
 

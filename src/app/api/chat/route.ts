@@ -2,9 +2,15 @@ import { NextRequest, NextResponse } from "next/server";
 import { buildSystemInstruction } from "@/lib/portfolio-context";
 import { Locale } from "@/types/site";
 
+interface HistoryMessage {
+  role: "user" | "assistant";
+  content: string;
+}
+
 interface ChatRequestBody {
   message?: unknown;
   locale?: unknown;
+  history?: unknown;
 }
 
 interface GroqStreamChunk {
@@ -17,6 +23,27 @@ interface GroqStreamChunk {
 
 const DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b";
 const MAX_MESSAGE_LENGTH = 500;
+const MAX_HISTORY_ITEMS = 8;
+
+function sanitizeHistory(raw: unknown): HistoryMessage[] {
+  if (!Array.isArray(raw)) return [];
+
+  return raw
+    .filter(
+      (item): item is HistoryMessage =>
+        typeof item === "object" &&
+        item !== null &&
+        ((item as HistoryMessage).role === "user" ||
+          (item as HistoryMessage).role === "assistant") &&
+        typeof (item as HistoryMessage).content === "string" &&
+        (item as HistoryMessage).content.trim().length > 0
+    )
+    .slice(-MAX_HISTORY_ITEMS)
+    .map((item) => ({
+      role: item.role,
+      content: item.content.trim().slice(0, 1000),
+    }));
+}
 
 export async function POST(request: NextRequest): Promise<Response> {
   const apiKey = process.env.GROQ_API_KEY;
@@ -36,6 +63,7 @@ export async function POST(request: NextRequest): Promise<Response> {
 
   const message = typeof body.message === "string" ? body.message.trim() : "";
   const locale: Locale = body.locale === "fa" ? "fa" : "en";
+  const history = sanitizeHistory(body.history);
 
   if (!message || message.length > MAX_MESSAGE_LENGTH) {
     return NextResponse.json(
@@ -57,10 +85,12 @@ export async function POST(request: NextRequest): Promise<Response> {
       body: JSON.stringify({
         model,
         stream: true,
-        temperature: 0.4,
-        max_tokens: 512,
+        temperature: 0.2,
+        max_completion_tokens: 1024,
+        reasoning_effort: "low",
         messages: [
           { role: "system", content: buildSystemInstruction(locale) },
+          ...history,
           { role: "user", content: message },
         ],
       }),
@@ -69,7 +99,7 @@ export async function POST(request: NextRequest): Promise<Response> {
 
   if (!upstreamResponse.ok || !upstreamResponse.body) {
     return NextResponse.json(
-      { detail: "با عرض پوزش ، سرویس AI در دسترس نیست." },
+      { detail: "Failed to reach AI service." },
       { status: 502 }
     );
   }
@@ -108,7 +138,7 @@ export async function POST(request: NextRequest): Promise<Response> {
                 );
               }
             } catch {
-              // Ignore malformed partial SSE chunks from upstream
+              continue;
             }
           }
         }
