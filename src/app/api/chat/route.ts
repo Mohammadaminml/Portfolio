@@ -68,8 +68,10 @@ export async function POST(request: NextRequest): Promise<Response> {
   );
 
   if (!upstreamResponse.ok || !upstreamResponse.body) {
+    const errorText = await upstreamResponse.text().catch(() => "");
+    console.error("Groq API Error:", upstreamResponse.status, errorText);
     return NextResponse.json(
-      { detail: "Failed to reach Groq API." },
+      { detail: `Groq (${upstreamResponse.status}): ${errorText.slice(0, 180)}` },
       { status: 502 }
     );
   }
