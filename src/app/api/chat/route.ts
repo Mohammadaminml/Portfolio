@@ -15,7 +15,7 @@ interface GroqStreamChunk {
   }>;
 }
 
-const DEFAULT_GROQ_MODEL = "llama-3.3-70b-versatile";
+const DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b";
 const MAX_MESSAGE_LENGTH = 500;
 
 export async function POST(request: NextRequest): Promise<Response> {
@@ -68,10 +68,8 @@ export async function POST(request: NextRequest): Promise<Response> {
   );
 
   if (!upstreamResponse.ok || !upstreamResponse.body) {
-    const errorText = await upstreamResponse.text().catch(() => "");
-    console.error("Groq API Error:", upstreamResponse.status, errorText);
     return NextResponse.json(
-      { detail: `Groq (${upstreamResponse.status}): ${errorText.slice(0, 180)}` },
+      { detail: "با عرض پوزش ، سرویس AI در دسترس نیست." },
       { status: 502 }
     );
   }
